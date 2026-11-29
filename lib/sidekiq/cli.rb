@@ -336,6 +336,13 @@ module Sidekiq # :nodoc:
       [:concurrency, :timeout].each do |opt|
         raise ArgumentError, "#{opt}: #{@config[opt]} is not a valid value" if @config[opt].to_i <= 0
       end
+
+      # Idle processors notice shutdown only when their BRPOP returns (up to BasicFetch::TIMEOUT) and hard
+      # shutdown starts up to Manager's PAUSE_TIME before the deadline. With a shorter timeout, a job pushed
+      # back at hard shutdown can be fetched by one of those processors as it is killed, and is lost (#7129).
+      if @config[:timeout].to_i < 3
+        raise ArgumentError, "timeout: #{@config[:timeout]} is too short, use at least 3 seconds"
+      end
     end
 
     def parse_options(argv)

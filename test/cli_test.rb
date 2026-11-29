@@ -344,6 +344,21 @@ describe Sidekiq::CLI do
             end
           end
         end
+
+        describe "when shorter than 3 seconds" do
+          it "raises argument error" do
+            assert_raises(ArgumentError) do
+              @cli.parse(%w[sidekiq -r ./test/fake_env.rb -t 2])
+            end
+          end
+        end
+
+        describe "when set to 3 seconds" do
+          it "is accepted" do
+            @cli.parse(%w[sidekiq -r ./test/fake_env.rb -t 3])
+            assert_equal 3, config[:timeout]
+          end
+        end
       end
     end
 
