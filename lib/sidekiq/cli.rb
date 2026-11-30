@@ -336,6 +336,9 @@ module Sidekiq # :nodoc:
       [:concurrency, :timeout].each do |opt|
         raise ArgumentError, "#{opt}: #{@config[opt]} is not a valid value" if @config[opt].to_i <= 0
       end
+
+      # timeout needs to be larger than BasicFetch::TIMEOUT + Manager::PAUSE_TIME
+      raise ArgumentError, "-t value too short, must be >= 3" if @config[:timeout].to_i < 3
     end
 
     def parse_options(argv)

@@ -7,6 +7,7 @@ Please see [sidekiq.org](https://sidekiq.org/) for more details and how to buy.
 HEAD
 ---------
 
+- Fix empty parent batch leads to lingering batch [#7121]
 - Throttle batch-died cleanup [#7080]
 
 8.1.6
