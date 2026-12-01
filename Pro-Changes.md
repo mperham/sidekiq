@@ -4,7 +4,7 @@
 
 Please see [sidekiq.org](https://sidekiq.org/) for more details and how to buy.
 
-HEAD
+8.1.7
 ---------
 
 - Fix empty parent batch leads to lingering batch [#7121]
