@@ -34,8 +34,8 @@ module Sidekiq
 
         redis_config = Sidekiq::RedisClientAdapter.new(symbolized_options)
         # Only the main Ractor can fork, and connection_pool's fork registry
-        # is a non-shareable constant other Ractors can't touch.
-        main = Ractor.current == Ractor.main
+        # is a non-shareable constant other Ractors can't touch. JRuby does not have Ractor.
+        main = defined?(::Ractor) ? ::Ractor.current == ::Ractor.main : true
         ConnectionPool.new(timeout: pool_timeout, size: size, auto_reload_after_fork: main) do
           redis_config.new_client
         end
