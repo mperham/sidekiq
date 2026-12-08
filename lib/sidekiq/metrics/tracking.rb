@@ -12,15 +12,14 @@ module Sidekiq
 
       def initialize(config)
         @config = config
-        @jobs = Hash.new(0)
-        @totals = Hash.new(0)
-        @grams = Hash.new { |hash, key| hash[key] = Histogram.new(key) }
+        reset_instance_variables
         @lock = Mutex.new
       end
 
       def track(queue, klass)
         start = mono_ms
         time_ms = 0
+        failed = false
         begin
           begin
             yield
@@ -28,24 +27,26 @@ module Sidekiq
             finish = mono_ms
             time_ms = finish - start
           end
-          # We don't track time for failed jobs as they can have very unpredictable
-          # execution times. more important to know average time for successful jobs so we
-          # can better recognize when a perf regression is introduced.
-          track_time(klass, time_ms)
         rescue JobRetry::Skip
           # This is raised when iterable job is interrupted.
-          track_time(klass, time_ms)
           raise
         rescue Exception
-          @lock.synchronize {
-            @jobs["#{klass}|f"] += 1
-            @totals["f"] += 1
-          }
+          failed = true
           raise
         ensure
           @lock.synchronize {
-            @jobs["#{klass}|p"] += 1
-            @totals["p"] += 1
+            @procd[klass] += 1
+            @total_p += 1
+            if failed
+              @fails[klass] += 1
+              @total_f += 1
+            else
+              # We don't track time for failed jobs as they can have very unpredictable
+              # execution times. more important to know average time for successful jobs so we
+              # can better recognize when a perf regression is introduced.
+              @grams[klass].record_time(time_ms)
+              @millis[klass] += time_ms
+            end
           }
         end
       end
@@ -55,17 +56,15 @@ module Sidekiq
       SHORT_TERM = 8 * 60 * 60
 
       def flush(time = Time.now)
-        totals, jobs, grams = reset
-        procd = totals["p"]
-        fails = totals["f"]
-        return if procd == 0 && fails == 0
+        total_p, total_f, procd, fails, millis, grams = reset
+        return if total_p == 0 && total_f == 0
 
         now = time.utc
         # nowdate = now.strftime("%Y%m%d")
-        # "250214|8:4" is the 10 minute bucket for Feb 14 2025, 08:43
-        nowmid = now.strftime("%y%m%d|%-H:%M")[0..-2]
         # "250214|8:43" is the 1 minute bucket for Feb 14 2025, 08:43
         nowshort = now.strftime("%y%m%d|%-H:%M")
+        # "250214|8:4" is the 10 minute bucket for Feb 14 2025, 08:43
+        nowmid = nowshort[0..-2]
         count = 0
 
         redis do |conn|
@@ -82,14 +81,22 @@ module Sidekiq
           # note as of today we don't use or do anything with the
           # daily or hourly rollups.
           [
-            # ["j", jobs, nowdate, LONG_TERM],
-            ["j", jobs, nowmid, MID_TERM],
-            ["j", jobs, nowshort, SHORT_TERM]
-          ].each do |prefix, data, bucket, ttl|
+            # ["j", nowdate, LONG_TERM],
+            ["j", nowmid, MID_TERM],
+            ["j", nowshort, SHORT_TERM]
+          ].each do |prefix, bucket, ttl|
             conn.pipelined do |xa|
               stats = "#{prefix}|#{bucket}"
-              data.each_pair do |key, value|
-                xa.hincrby stats, key, value
+              procd.each_pair do |klass, value|
+                xa.hincrby stats, "#{klass}|p", value
+                count += 1
+              end
+              fails.each_pair do |klass, value|
+                xa.hincrby stats, "#{klass}|f", value
+                count += 1
+              end
+              millis.each_pair do |klass, value|
+                xa.hincrby stats, "#{klass}|ms", value
                 count += 1
               end
               xa.expire(stats, ttl)
@@ -102,25 +109,20 @@ module Sidekiq
 
       private
 
-      def track_time(klass, time_ms)
-        @lock.synchronize {
-          @grams[klass].record_time(time_ms)
-          @jobs["#{klass}|ms"] += time_ms
-          @totals["ms"] += time_ms
-        }
-      end
-
       def reset
         @lock.synchronize {
-          array = [@totals, @jobs, @grams]
+          array = [@total_p, @total_f, @procd, @fails, @millis, @grams]
           reset_instance_variables
           array
         }
       end
 
       def reset_instance_variables
-        @totals = Hash.new(0)
-        @jobs = Hash.new(0)
+        @total_p = 0
+        @total_f = 0
+        @procd = Hash.new(0)
+        @fails = Hash.new(0)
+        @millis = Hash.new(0)
         @grams = Hash.new { |hash, key| hash[key] = Histogram.new(key) }
       end
     end
