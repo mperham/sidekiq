@@ -62,8 +62,9 @@ module Sidekiq
         GET u16 #24 GET u16 #25".split
       HISTOGRAM_TTL = 8 * 60 * 60
 
-      def each
-        buckets.each { |counter| yield counter.value }
+      def each(&block)
+        return enum_for(:each) unless block
+        @lock.synchronize { @buckets.dup }.each(&block)
       end
 
       def label(idx)
@@ -73,7 +74,8 @@ module Sidekiq
       attr_reader :buckets
       def initialize(klass)
         @klass = klass
-        @buckets = Array.new(BUCKET_INTERVALS.size) { Counter.new }
+        @lock = Mutex.new
+        @buckets = Array.new(BUCKET_INTERVALS.size, 0)
       end
 
       def record_time(ms)
@@ -81,7 +83,7 @@ module Sidekiq
           break idx if ms < BUCKET_INTERVALS[idx]
         end
 
-        @buckets[index_to_use].increment
+        @lock.synchronize { @buckets[index_to_use] += 1 }
       end
 
       def fetch(conn, now = Time.now)
@@ -91,12 +93,15 @@ module Sidekiq
       end
 
       def persist(conn, now = Time.now)
-        buckets, @buckets = @buckets, []
+        buckets = @lock.synchronize {
+          b = @buckets
+          @buckets = []
+          b
+        }
         window = now.utc.strftime("%-d-%-H:%-M")
         key = "h|#{@klass}-#{window}"
         cmd = [key, "OVERFLOW", "SAT"]
-        buckets.each_with_index do |counter, idx|
-          val = counter.value
+        buckets.each_with_index do |val, idx|
           cmd << "INCRBY" << "u16" << "##{idx}" << val.to_s if val > 0
         end
 
