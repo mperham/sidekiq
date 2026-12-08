@@ -110,20 +110,41 @@ module Sidekiq
       private
 
       def reset
+        # Allocate the replacement state before taking the lock so the
+        # critical section only swaps references and does not allocate.
+        procd, fails, millis, grams = build_state
+        total_p = total_f = nil
+        old_procd = old_fails = old_millis = old_grams = nil
         @lock.synchronize {
-          array = [@total_p, @total_f, @procd, @fails, @millis, @grams]
-          reset_instance_variables
-          array
+          total_p = @total_p
+          total_f = @total_f
+          old_procd = @procd
+          old_fails = @fails
+          old_millis = @millis
+          old_grams = @grams
+          @total_p = 0
+          @total_f = 0
+          @procd = procd
+          @fails = fails
+          @millis = millis
+          @grams = grams
         }
+        [total_p, total_f, old_procd, old_fails, old_millis, old_grams]
+      end
+
+      def build_state
+        [
+          Hash.new(0),
+          Hash.new(0),
+          Hash.new(0),
+          Hash.new { |hash, key| hash[key] = Histogram.new(key) }
+        ]
       end
 
       def reset_instance_variables
         @total_p = 0
         @total_f = 0
-        @procd = Hash.new(0)
-        @fails = Hash.new(0)
-        @millis = Hash.new(0)
-        @grams = Hash.new { |hash, key| hash[key] = Histogram.new(key) }
+        @procd, @fails, @millis, @grams = build_state
       end
     end
 
