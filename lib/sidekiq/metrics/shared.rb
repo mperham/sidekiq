@@ -95,7 +95,7 @@ module Sidekiq
       def persist(conn, now = Time.now)
         buckets = @lock.synchronize {
           b = @buckets
-          @buckets = []
+          @buckets = Array.new(BUCKET_INTERVALS.size, 0)
           b
         }
         window = now.utc.strftime("%-d-%-H:%-M")

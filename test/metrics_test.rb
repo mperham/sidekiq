@@ -162,6 +162,21 @@ describe Sidekiq::Metrics do
       assert_equal 200, counts[0]
       assert_equal 200, counts[7]
     end
+
+    it "can record times after persisting" do
+      h = Sidekiq::Metrics::Histogram.new("App::ReuseJob")
+      h.record_time(10)
+      @config.redis { |conn| h.persist(conn, fixed_time) }
+      assert_equal 0, h.sum
+
+      h.record_time(300)
+      assert_equal 1, h.sum
+      @config.redis { |conn| h.persist(conn, fixed_time) }
+
+      data = @config.redis { |conn| h.fetch(conn, fixed_time) }
+      assert_equal 1, data[0]
+      assert_equal 1, data[7]
+    end
   end
 
   describe "querying" do
