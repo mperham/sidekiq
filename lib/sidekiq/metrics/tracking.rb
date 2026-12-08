@@ -102,7 +102,7 @@ module Sidekiq
               xa.expire(stats, ttl)
             end
           end
-          logger.debug "Flushed #{count} metrics"
+          logger.debug { "Flushed #{count} metrics" }
           count
         end
       end
@@ -116,18 +116,12 @@ module Sidekiq
         total_p = total_f = nil
         old_procd = old_fails = old_millis = old_grams = nil
         @lock.synchronize {
-          total_p = @total_p
-          total_f = @total_f
-          old_procd = @procd
-          old_fails = @fails
-          old_millis = @millis
-          old_grams = @grams
-          @total_p = 0
-          @total_f = 0
-          @procd = procd
-          @fails = fails
-          @millis = millis
-          @grams = grams
+          total_p, @total_p = @total_p, 0
+          total_f, @total_f = @total_f, 0
+          old_procd, @procd = @procd, procd
+          old_fails, @fails = @fails, fails
+          old_millis, @millis = @millis, millis
+          old_grams, @grams = @grams, grams
         }
         [total_p, total_f, old_procd, old_fails, old_millis, old_grams]
       end
