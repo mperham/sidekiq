@@ -83,6 +83,31 @@ describe Sidekiq::Metrics do
     assert_equal 0, job_result.totals["f"]
   end
 
+  it "returns nil when flushing empty metrics and tracks concurrent executions" do
+    smet = Sidekiq::Metrics::ExecutionTracker.new(@config)
+    assert_nil smet.flush(fixed_time)
+
+    threads = 4.times.map do
+      Thread.new do
+        25.times { smet.track("default", "App::ConcurrentJob") {} }
+        5.times do
+          assert_raises RuntimeError do
+            smet.track("default", "App::ConcurrentJob") { raise "boom" }
+          end
+        end
+      end
+    end
+    threads.each(&:join)
+
+    assert_equal 6, smet.flush(fixed_time)
+    assert_nil smet.flush(fixed_time)
+
+    result = Sidekiq::Metrics::Query.new(now: fixed_time).for_job("App::ConcurrentJob")
+    job_result = result.job_results["App::ConcurrentJob"]
+    assert_equal 120, job_result.totals["p"]
+    assert_equal 20, job_result.totals["f"]
+  end
+
   describe "marx" do
     it "owns the means of production" do
       whence = Time.local(2022, 7, 17, 18, 43, 15)
