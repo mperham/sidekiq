@@ -1,12 +1,4 @@
-
 # Sidekiq 8.0 Web Configuration
-
-## Quick Jump
-<!--toc:start-->
-- [Sidekiq 8.0 Web](#sidekiq-80-web)
-- [The Problem](#the-problem)
-- [The Solution](#the-solution)
-<!--toc:end-->
 
 Sidekiq 8.0 revises how Sidekiq::Web is configured.
 
