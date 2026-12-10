@@ -5,6 +5,7 @@
 8.1.8
 ----------
 
+- Render a placeholder instead of raising when the Web UI formats a missing time, so one malformed record (e.g. a batch hash with no `created_at`) no longer breaks the whole page
 - Define job class attributes once instead of a set of closures per job class, saving ~6KB of retained memory per job class
 - Fix cancellation of iterable jobs before their first checkpoint [#7099]
 - Do not count or log an interrupted iterable job as a failure [#7103]

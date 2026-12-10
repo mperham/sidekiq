@@ -237,6 +237,19 @@ describe "Web helpers" do
     end
   end
 
+  describe "#relative_time" do
+    it "renders a time element" do
+      obj = Helpers.new
+      time = Time.utc(2026, 1, 2, 3, 4, 5)
+      assert_match(/datetime="2026-01-02T03:04:05Z"/, obj.relative_time(time))
+    end
+
+    it "renders a placeholder for a missing time" do
+      obj = Helpers.new
+      assert_equal "-", obj.relative_time(nil)
+    end
+  end
+
   describe "#filter_link" do
     it "escapes the value and wraps it in a filter link by default" do
       obj = Helpers.new

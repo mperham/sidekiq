@@ -308,6 +308,9 @@ module Sidekiq
     end
 
     def relative_time(time)
+      # Placeholder rather than "" so a link wrapping it stays clickable.
+      return "-" if time.nil?
+
       stamp = time.getutc.iso8601
       %(<time class="ltr" dir="ltr" title="#{stamp}" datetime="#{stamp}">#{time}</time>)
     end
