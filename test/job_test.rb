@@ -283,4 +283,33 @@ describe Sidekiq::Job do
       assert_match(/call \.perform_at/, err.message)
     end
   end
+
+  describe ".perform_async / .perform_bulk" do
+    it "enqueues jobs preserving sidekiq_options without set" do
+      jid = MySetJob.perform_async(1, 2)
+      q = Sidekiq::Queue.new("foo")
+      assert_equal 1, q.size
+      job = q.first
+      assert_equal jid, job.jid
+      assert_equal "foo", job["queue"]
+      assert_equal 12, job["retry"]
+      assert_equal [1, 2], job.args
+    end
+
+    it "enqueues bulk jobs preserving sidekiq_options and keyword options" do
+      jids = MySetJob.perform_bulk([[1], [2]], batch_size: 1)
+      q = Sidekiq::Queue.new("foo")
+      assert_equal 2, q.size
+      assert_equal 2, jids.size
+      assert_equal jids.sort, q.map(&:jid).sort
+      assert_equal [12, 12], q.map { |j| j["retry"] }
+    end
+
+    it "schedules bulk jobs with at keyword option" do
+      jids = MySetJob.perform_bulk([[1], [2]], at: Time.now.to_f + 60)
+      ss = Sidekiq::ScheduledSet.new
+      assert_equal 2, ss.size
+      assert_equal jids.sort, ss.map(&:jid).sort
+    end
+  end
 end
