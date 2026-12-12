@@ -527,10 +527,14 @@ describe "API" do
 
     it "can find job by id in queues" do
       q = Sidekiq::Queue.new
+      ApiJob.perform_async(1, "jid_in_args")
+      51.times { |i| ApiJob.perform_async(i, "filler") }
       job_id = ApiJob.perform_async(1, "jason")
       job = q.find_job(job_id)
       refute_nil job
       assert_equal job_id, job.jid
+      assert_nil q.find_job("jid_in_args")
+      assert_nil q.find_job("nonexistent")
     end
 
     it "can clear a queue" do
@@ -558,6 +562,7 @@ describe "API" do
       add_retry("bob2", same_time)
       r = Sidekiq::RetrySet.new
       assert_equal 1, r.fetch(same_time, "bob1").size
+      assert_empty r.fetch(same_time, "bob")
     end
 
     it "can fetch by score range" do
@@ -873,14 +878,18 @@ describe "API" do
 
       s = "#{key}:work"
       jid = "abcdef"
+      decoy = Sidekiq.dump_json({"payload" => Sidekiq.dump_json({"args" => [jid], "jid" => "other1"}), "queue" => "default", "run_at" => Time.now.to_i - 10})
       data = Sidekiq.dump_json({"payload" => {"args" => ["foo"], "jid" => jid}, "queue" => "default", "run_at" => Time.now.to_i})
       @cfg.redis do |c|
+        c.hset(s, "1111", decoy)
         c.hset(s, "1234", data)
       end
 
       assert_nil w.find_work_by_jid("nonexistent")
+      assert_nil w.find_work_by_jid("foo")
 
       work = w.find_work_by_jid(jid)
+      assert_equal jid, work.job.jid
       assert_equal ["foo"], work.job.args
     end
 
