@@ -362,7 +362,20 @@ module Sidekiq
     # @return [Sidekiq::JobRecord]
     # @return [nil] if not found
     def find_job(jid)
-      detect { |j| j.jid == jid }
+      return detect { |j| j.jid == jid } unless jid.is_a?(String)
+
+      Sidekiq.redis do |conn|
+        0.step(by: 50) do |offset|
+          entries = conn.lrange(@rname, offset, offset + 49)
+          entries.each do |entry|
+            next unless entry.include?(jid)
+            job = JobRecord.new(entry, @name)
+            return job if job.jid == jid
+          end
+          break if entries.size < 50
+        end
+      end
+      nil
     end
 
     # delete all jobs within this queue
@@ -808,8 +821,10 @@ module Sidekiq
         conn.zrange(name, begin_score, end_score, "BYSCORE", "withscores")
       }
 
+      check_str = jid.is_a?(String)
       elements.each_with_object([]) do |element, result|
         data, job_score = element
+        next if check_str && !data.include?(jid)
         entry = SortedEntry.new(self, job_score, data)
         result << entry if jid.nil? || entry.jid == jid
       end
@@ -1259,24 +1274,9 @@ module Sidekiq
 
     def each(&block)
       results = []
-      procs = nil
-      all_works = nil
-
-      Sidekiq.redis do |conn|
-        procs = conn.sscan("processes").to_a.sort
-        all_works = conn.pipelined do |pipeline|
-          procs.each do |key|
-            pipeline.hgetall("#{key}:work")
-          end
-        end
+      each_work_json do |key, tid, json|
+        results << [key, tid, Sidekiq::Work.new(key, tid, Sidekiq.load_json(json))]
       end
-
-      procs.zip(all_works).each do |key, workers|
-        workers.each_pair do |tid, json|
-          results << [key, tid, Sidekiq::Work.new(key, tid, Sidekiq.load_json(json))] unless json.empty?
-        end
-      end
-
       results.sort_by { |(_, _, work)| work.run_at }.each(&block)
     end
 
@@ -1308,13 +1308,34 @@ module Sidekiq
     # @param jid [String] the job identifier
     # @return [Sidekiq::Work] the work or nil
     def find_work(jid)
-      each do |_process_id, _thread_id, work|
-        job = work.job
-        return work if job.jid == jid
+      jid_str = jid.is_a?(String)
+      each_work_json do |key, tid, json|
+        next if jid_str && !json.include?(jid)
+        work = Sidekiq::Work.new(key, tid, Sidekiq.load_json(json))
+        return work if work.job.jid == jid
       end
       nil
     end
     alias_method :find_work_by_jid, :find_work
+
+    private
+
+    def each_work_json
+      procs, all_works = Sidekiq.redis do |conn|
+        keys = conn.sscan("processes").to_a.sort
+        next [[], []] if keys.empty?
+        works = conn.pipelined do |pipeline|
+          keys.each { |key| pipeline.hgetall("#{key}:work") }
+        end
+        [keys, works]
+      end
+
+      procs.each_with_index do |key, idx|
+        all_works[idx].each_pair do |tid, json|
+          yield key, tid, json unless json.empty?
+        end
+      end
+    end
   end
 
   # Sidekiq::Work represents a job which is currently executing.
