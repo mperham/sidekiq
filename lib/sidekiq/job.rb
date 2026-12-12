@@ -287,7 +287,7 @@ module Sidekiq
       end
 
       def perform_async(*args)
-        Setter.new(self, {}).perform_async(*args)
+        client_push("class" => self, "args" => args)
       end
 
       # Inline execution of job's perform method after passing through Sidekiq.client_middleware and Sidekiq.server_middleware
@@ -329,8 +329,8 @@ module Sidekiq
       #
       #     SomeJob.perform_bulk([[1], [2]], at: [Time.now.to_f + 30, Time.now.to_f + 60])
       #
-      def perform_bulk(*args, **kwargs)
-        Setter.new(self, {}).perform_bulk(*args, **kwargs)
+      def perform_bulk(args, **options)
+        build_client.push_bulk({"class" => self, "args" => args, **options})
       end
 
       # +interval+ must be a timestamp, numeric or something that acts
